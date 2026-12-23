@@ -19,7 +19,7 @@ There are no other dependencies.
 ## Set up the Mac
 
 ```bash
-git clone https://github.com/YOUR-GITHUB-NAME/mac-stats-omarchy.git
+git clone https://github.com/tonydeagle/mac-stats-omarchy.git
 cd mac-stats-omarchy
 ./server/install.sh
 ```
@@ -29,7 +29,7 @@ It starts at login and prints the address of your stats page. If port 8787 is ta
 ## Set up Omarchy
 
 ```bash
-omarchy plugin add https://github.com/YOUR-GITHUB-NAME/mac-stats-omarchy.git --enable
+omarchy plugin add https://github.com/tonydeagle/mac-stats-omarchy.git --enable
 omarchy bar set tonydeagle.mac-stats address http://100.x.y.z:8787
 ```
 
