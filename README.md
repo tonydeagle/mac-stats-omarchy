@@ -6,6 +6,8 @@ See how a Mac is doing from your [Omarchy](https://omarchy.org) bar, or from any
 - **Alerts:** the bar item changes color when a service stops, a drive disconnects or is nearly full, memory runs low, or the Mac can't be reached.
 - **Web page:** the same numbers plus 24-hour graphs. Works on phones.
 
+![The Omarchy bar item with its popup open, showing CPU, memory, network, services and storage](docs/bar.png)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/page-dark.png">
   <img src="docs/page-light.png" alt="The web page, showing sample data">
