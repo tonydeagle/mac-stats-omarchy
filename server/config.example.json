@@ -1,0 +1,12 @@
+{
+  "port": 8787,
+  "disks": [
+    { "name": "Internal", "path": "/System/Volumes/Data" },
+    { "name": "Media", "path": "/Volumes/Media" }
+  ],
+  "services": [
+    { "name": "Jellyfin", "url": "http://127.0.0.1:8096/health" },
+    { "name": "Tailscale", "process": "Tailscale" },
+    { "name": "Minecraft", "process": "java", "optional": true }
+  ]
+}
