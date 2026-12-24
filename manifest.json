@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "tonydeagle.mac-stats",
   "name": "Mac Stats",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "tonydeagle",
   "license": "MIT",
   "description": "Live stats from a Mac over Tailscale, checked every 8 seconds",
