@@ -23,6 +23,11 @@ BarWidget {
   // One missed reply is a hiccup; two in a row means the Mac can't be reached.
   readonly property bool offline: failures >= 2
   readonly property bool problem: offline || (stats !== null && stats.problems.length > 0)
+  // Asks the bar to keep underFullscreen up to date.
+  readonly property bool acceptsUnderFullscreen: true
+  // Older Omarchy versions don't have these properties, so the bar then always counts as visible.
+  readonly property bool unseen: root.underFullscreen === true
+    || (bar !== null && (bar.barHidden === true || bar.sessionLocked === true))
 
   function close() { popupOpen = false }
   function refresh() { if (address && !fetcher.running) fetcher.running = true }
@@ -32,7 +37,7 @@ BarWidget {
 
   Timer {
     interval: root.popupOpen ? 4000 : 8000
-    running: root.address !== ""
+    running: root.address !== "" && (root.popupOpen || !root.unseen)
     repeat: true
     triggeredOnStart: true
     onTriggered: root.refresh()

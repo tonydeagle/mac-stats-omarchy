@@ -6,7 +6,7 @@ See how a Mac is doing from your [Omarchy](https://omarchy.org) bar, or from any
 - **Alerts:** the bar item changes color when a service stops, a drive disconnects or is nearly full, memory runs low, or the Mac can't be reached.
 - **Web page:** the same numbers plus 24-hour graphs. Works on phones.
 
-![The Omarchy bar item with its popup open, showing CPU, memory, network, services and storage](docs/bar.png)
+![The Omarchy bar item with its popup open, showing CPU, memory, network, services and storage](preview.png)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/page-dark.png">
@@ -63,7 +63,7 @@ launchctl kickstart -k gui/$(id -u)/local.mac-stats
 - The page is served only on the Mac's Tailscale address, not on your home network or the internet.
 - It has no password: every device your Tailscale rules let reach the Mac can view it.
 - It is view-only. Nothing on the Mac can be changed from it.
-- The bar item asks the Mac for stats every 8 seconds, or every 4 while its popup is open.
+- The bar item asks the Mac for stats every 8 seconds, or every 4 while its popup is open. On Omarchy 4.6 and later it pauses while the bar is hidden, behind a full-screen window or on a locked screen.
 - The Mac keeps about 25 hours of CPU, memory and network readings, in the same folder as the config. Nothing is sent anywhere else.
 
 ## Update
