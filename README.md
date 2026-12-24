@@ -71,6 +71,7 @@ launchctl kickstart -k gui/$(id -u)/local.mac-stats
 ```bash
 git pull && ./server/install.sh                 # on the Mac, in the cloned folder
 omarchy plugin update tonydeagle.mac-stats      # on Omarchy
+omarchy restart shell                           # on Omarchy, so the bar loads the new version
 ```
 
 ## Remove
