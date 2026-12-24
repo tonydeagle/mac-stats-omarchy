@@ -1,5 +1,6 @@
 {
   "port": 8787,
+  "hosts": ["my-mac", "my-mac.example.ts.net"],
   "disks": [
     { "name": "Internal", "path": "/System/Volumes/Data" },
     { "name": "Media", "path": "/Volumes/Media" }

@@ -70,7 +70,7 @@ function show(d){
   $('mems').textContent=`of ${Math.round(total/GB)} GB. Pressure: ${p}`+(d.mem.swap>0?`. Swap ${gib(d.mem.swap)}`:'');
   $('rx').textContent=rate(d.rx);$('tx').textContent=rate(d.tx)+' uploading';
   $('svcs').replaceChildren(...d.services.map(s=>{const r=el('div','svc');
-    const [c,x]={running:['ok','● Running'],idle:['zz','○ Idle'],down:['bad','✕ Not running']}[s.state];
+    const [c,x]={running:['ok','● Running'],idle:['zz','○ Idle'],down:['bad','✕ Not running']}[s.state]||['zz','○ Unknown'];
     const v=el('span'),i=el('span',c,x[0]);v.append(i,x.slice(1));r.append(el('span','',s.name),v);return r}));
   $('disks').replaceChildren(...d.disks.map(k=>{const b=el('div'),r=el('div','svc');
     r.append(el('span','',k.name));

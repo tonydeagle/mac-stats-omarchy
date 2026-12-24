@@ -3,13 +3,15 @@
 Live numbers are read only when a page asks for them. A background loop saves
 one row a minute for the 24-hour graphs. Standard library only.
 """
-import ctypes, ipaddress, json, os, re, shutil, sqlite3, subprocess, sys, threading, time
+import ctypes, ipaddress, json, os, re, shutil, socket, sqlite3, subprocess, sys, threading, time
 import urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TAILNET = ipaddress.ip_network("100.64.0.0/10")
 KEEP_SECONDS = 25 * 3600
+MAX_CONNECTIONS = 16      # handled at once; more are turned away
+MAX_SECONDS = 15          # longest any one connection may last
 
 
 def load_config():
@@ -25,15 +27,18 @@ def load_config():
         port = int(c.get("port", 8787))
         disks = [(str(d["name"]), str(d["path"])) for d in c.get("disks", [])]
         services = [dict(s, name=str(s["name"])) for s in c.get("services", [])]
+        hosts = [h.strip().lower() for h in c.get("hosts", [])]
     except (AttributeError, KeyError, TypeError, ValueError) as e:
         sys.exit(f"config.json has a missing or wrong value: {e!r}")
     for s in services:
         if not (str(s.get("url", "")).startswith(("http://", "https://")) or s.get("process")):
             sys.exit(f"config.json: service {s['name']!r} needs a url or a process")
-    return port, disks or [("Internal", "/System/Volumes/Data")], services
+    if len(services) > 20 or len(disks) > 20:
+        sys.exit("config.json: at most 20 services and 20 disks")
+    return port, disks or [("Internal", "/System/Volumes/Data")], services, hosts
 
 
-PORT, DISKS, SERVICES = load_config()
+PORT, DISKS, SERVICES, HOSTS = load_config()
 
 libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
 libc.mach_host_self.restype = ctypes.c_uint
@@ -41,7 +46,7 @@ HOST = libc.mach_host_self()
 
 
 def run(*cmd):
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=3).stdout
 
 
 def cpu_ticks():
@@ -114,9 +119,12 @@ def url_ok(url):
 
 def services():
     procs = run("/bin/ps", "-axo", "comm=").splitlines()
-    out = []
+    out, stop = [], time.monotonic() + 5
     for s in SERVICES:
         if s.get("url"):
+            if time.monotonic() > stop:          # slow services must not hold up the page
+                out.append({"name": s["name"], "state": "unknown"})
+                continue
             up = url_ok(s["url"])
         else:
             want = str(s["process"])
@@ -153,7 +161,9 @@ class Live:
         self.data = self.slow = None
 
     def get(self):
-        with self.lock:
+        if not self.lock.acquire(timeout=5):
+            raise TimeoutError("stats are taking too long to read")
+        try:
             now = time.monotonic()
             if now - self.at > 2:
                 if now - self.rates.t > 10:      # nobody was watching: take a fresh short reading
@@ -166,6 +176,8 @@ class Live:
                              "mem": memory(), "cores": os.cpu_count(), **self.slow}
                 self.at = time.monotonic()
             return self.data
+        finally:
+            self.lock.release()
 
 
 def database():
@@ -203,18 +215,63 @@ def recorder(bound_ip):
             os._exit(1)                          # launchd starts it again
 
 
+class Server(ThreadingHTTPServer):
+    """Limits how many connections are open at once and how long each may last."""
+    daemon_threads = True
+
+    def __init__(self, ip):
+        self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self.open, self.open_lock = {}, threading.Lock()
+        self.allowed_hosts = {f"{h}:{PORT}" for h in (ip, *HOSTS)}
+        self.live = Live()
+        super().__init__((ip, PORT), Handler)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        with self.open_lock:
+            self.open[request] = time.monotonic() + MAX_SECONDS
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.release(request)
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.release(request)
+
+    def release(self, request):
+        with self.open_lock:
+            if self.open.pop(request, None) is not None:
+                self.slots.release()
+
+    def service_actions(self):
+        """Runs about twice a second: cut off connections that are past their time."""
+        with self.open_lock:
+            for request, end in self.open.items():
+                if time.monotonic() > end:
+                    try:
+                        request.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+
+    def handle_error(self, request, client_address):
+        pass                                     # dropped connections are not worth logging
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version, sys_version = "MacStats", ""
-    timeout = 15
+    timeout = 5
 
     def allowed(self):
         if ipaddress.ip_address(self.client_address[0]) not in TAILNET:
             return False
-        # Refuse unknown host names so another website cannot read this page.
-        host = self.headers.get("Host", "").rsplit(":", 1)[0].lower()
-        # A name without a dot can only be a local one, such as Tailscale's short names.
-        return host == self.server.server_address[0] or host.endswith(".ts.net") or \
-            (host != "" and "." not in host and ":" not in host)
+        # Only this Mac's own address and the names in config.json, so another website cannot read this page.
+        return self.headers.get("Host", "").lower() in self.server.allowed_hosts
 
     def do_GET(self):
         if not self.allowed():
@@ -256,9 +313,7 @@ def main():
         return
     while not (ip := tailscale_ip()):            # at login Tailscale may still be connecting
         time.sleep(5)
-    server = ThreadingHTTPServer((ip, PORT), Handler)
-    server.daemon_threads = True
-    server.live = Live()
+    server = Server(ip)
     threading.Thread(target=recorder, args=(ip,), daemon=True).start()
     print(f"Mac Stats on http://{ip}:{PORT}", flush=True)
     server.serve_forever()

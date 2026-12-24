@@ -1,14 +1,23 @@
 #!/bin/bash
-# Stops the Mac Stats server and removes everything install.sh created.
+# Stops the Mac Stats server and removes what install.sh created, and nothing else.
 set -euo pipefail
 
-DEST="$HOME/Library/Application Support/Mac Stats"
-LABEL="local.mac-stats"
+source "$(cd "$(dirname "$0")" && pwd)/common.sh"
 
-launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-rm -f "$HOME/Library/LaunchAgents/$LABEL.plist"
-for f in server.py index.html config.json history.db history.db-journal server.log; do
-  rm -f "$DEST/$f"
-done
-rmdir "$DEST" 2>/dev/null || true
+check_ownership
+if ! dest_is_ours && ! present "$PLIST" && ! service_loaded; then
+  echo "Mac Stats is not installed."
+  exit 0
+fi
+
+! service_loaded || launchctl bootout "$SERVICE" 2>/dev/null || true
+if dest_is_ours; then
+  rm -f "$PLIST"
+  for f in server.py index.html config.json history.db history.db-journal server.log "$MARKER"; do
+    rm -f "$DEST/$f"
+  done
+  rmdir "$DEST" 2>/dev/null || echo "Left your other files in $DEST"
+else
+  rm -f "$PLIST"
+fi
 echo "Mac Stats is removed."
