@@ -10,7 +10,8 @@ if ! dest_is_ours && ! present "$PLIST" && ! service_loaded; then
   exit 0
 fi
 
-! service_loaded || launchctl bootout "$SERVICE" 2>/dev/null || true
+stop_service || fail "could not stop Mac Stats; no files were removed."
+check_ownership
 if dest_is_ours; then
   rm -f "$PLIST"
   for f in server.py index.html config.json history.db history.db-journal server.log "$MARKER"; do
