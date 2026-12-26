@@ -34,6 +34,19 @@ dest_is_ours() {
 service_loaded() { launchctl print "$SERVICE" >/dev/null 2>&1; }
 service_is_ours() { launchctl print "$SERVICE" 2>/dev/null | grep -qxF "	path = $PLIST"; }
 
+# Do not replace or remove service files until launchd confirms the job is gone.
+stop_service() {
+  local attempt
+  service_loaded || return 0
+  service_is_ours || return 1
+  launchctl bootout "$SERVICE" || return 1
+  for attempt in {1..20}; do
+    service_loaded || return 0
+    sleep 0.5
+  done
+  ! service_loaded
+}
+
 # Refuse to touch anything that is not part of this installation.
 check_ownership() {
   local f
