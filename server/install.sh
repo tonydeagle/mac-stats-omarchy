@@ -23,7 +23,60 @@ check_ownership
 # Prepare and check everything in a private folder first, then move each file into place in one step.
 mkdir -p "$SUPPORT" "$AGENTS"
 STAGE="$(mktemp -d "$SUPPORT/.mac-stats.XXXXXX")"
-trap 'rm -rf "$STAGE"' EXIT
+# Backups live in the private staging directory and are retained if recovery fails.
+WAS_LOADED=0
+HAD_DEST=0
+MUTATED=0
+TRANSACTION=0
+rollback_install() {
+  local f
+  if (( MUTATED )); then
+    # Never replace the files underneath a job that could not be stopped.
+    stop_service || return 1
+    own_dir "$DEST" && own_dir "$AGENTS" || return 1
+    for f in "$MARKER" config.json index.html server.py; do
+      ! present "$DEST/$f" || own_file "$DEST/$f" || return 1
+      if [[ -f "$STAGE/previous/$f" ]]; then
+        cp -p "$STAGE/previous/$f" "$STAGE/restore" &&
+          mv -f "$STAGE/restore" "$DEST/$f" || return 1
+      else
+        rm -f "$DEST/$f" || return 1
+      fi
+    done
+    ! present "$PLIST" || own_file "$PLIST" || return 1
+    if [[ -f "$STAGE/previous/agent.plist" ]]; then
+      cp -p "$STAGE/previous/agent.plist" "$STAGE/restore" &&
+        mv -f "$STAGE/restore" "$PLIST" || return 1
+    else
+      rm -f "$PLIST" || return 1
+    fi
+    # Leave pre-existing folders, logs and history untouched.
+    if (( ! HAD_DEST )); then rmdir "$DEST" 2>/dev/null || true; fi
+  fi
+  if (( WAS_LOADED )) && ! service_loaded; then
+    launchctl bootstrap "gui/$(id -u)" "$PLIST" || return 1
+    service_loaded || return 1
+  elif (( WAS_LOADED )); then
+    service_is_ours || return 1
+  fi
+}
+finish_install() {
+  local status=$?
+  trap - EXIT
+  if (( status != 0 && TRANSACTION )); then
+    if ! rollback_install; then
+      echo "install: automatic recovery failed; previous files retained at $STAGE/previous" >&2
+      exit "$status"
+    fi
+    echo "install: restored the previous installation state." >&2
+  fi
+  rm -rf "$STAGE"
+  exit "$status"
+}
+trap finish_install EXIT
+# Let the EXIT handler restore state on interruption too.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 cp "$SRC/server.py" "$SRC/index.html" "$STAGE/"
 [[ ! -f "$DEST/config.json" ]] || cp "$DEST/config.json" "$STAGE/config.json"
 echo "https://github.com/tonydeagle/mac-stats-omarchy" > "$STAGE/$MARKER"
@@ -68,21 +121,31 @@ if ! service_loaded; then
 fi
 
 check_ownership
+mkdir "$STAGE/previous"
+[[ ! -d "$DEST" ]] || HAD_DEST=1
+if service_loaded; then WAS_LOADED=1; fi
+for f in "$MARKER" config.json index.html server.py; do
+  [[ ! -f "$DEST/$f" ]] || cp -p "$DEST/$f" "$STAGE/previous/$f"
+done
+[[ ! -f "$PLIST" ]] || cp -p "$PLIST" "$STAGE/previous/agent.plist"
+
+TRANSACTION=1
+stop_service || fail "could not stop Mac Stats; no replacement files were installed."
+check_ownership
+
+# Mark the transaction before replacing files; even a partial move must roll back.
 [[ -d "$DEST" ]] || mkdir "$DEST"
+MUTATED=1
 for f in "$MARKER" config.json index.html server.py; do
   mv -f "$STAGE/$f" "$DEST/$f"
 done
 mv -f "$STAGE/agent.plist" "$PLIST"
-
-if service_loaded; then
-  launchctl bootout "$SERVICE" 2>/dev/null || true
-  for _ in {1..20}; do service_loaded || break; sleep 0.5; done
-fi
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 
 for _ in {1..15}; do
   if curl -fs --noproxy '*' -m 5 "$ADDRESS/api/now" 2>/dev/null | grep -q '"cpu"' &&
      launchctl print "$SERVICE" 2>/dev/null | grep -q 'state = running'; then
+    TRANSACTION=0
     echo "Mac Stats is running: $ADDRESS"
     echo
     echo "On Omarchy, after adding the plugin, run:"
